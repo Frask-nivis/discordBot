@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import math
 from bisect import bisect_right
 from io import BytesIO
 from itertools import accumulate
@@ -18,6 +19,7 @@ FPS = 20
 FRAME_DURATION_MS = round(1000 / FPS)
 PAT_CYCLES = 12
 AVATAR_SIZE = 100
+SQUASH_AMOUNT = 0.3
 
 
 def _rgba_to_palette(frame: Image.Image) -> Image.Image:
@@ -72,6 +74,13 @@ def _generate_pat_gif(avatar_data: bytes, pat_gif_path: Path) -> bytes:
     )
     total_output_frames = frame_count_per_cycle * PAT_CYCLES
     frame_boundaries = list(accumulate(frame_durations))
+    hand_bottoms = [
+        bounds[3] if (bounds := frame.getchannel("A").getbbox()) else 0
+        for frame in pat_frames
+    ]
+    impact_frame = max(range(len(hand_bottoms)), key=hand_bottoms.__getitem__)
+    impact_time = sum(frame_durations[:impact_frame]) + frame_durations[impact_frame] / 2
+    impact_phase = impact_time / total_gif_duration
     avatar_position = (
         (width - avatar.width) // 2,
         (height - avatar.height) // 2,
@@ -81,8 +90,23 @@ def _generate_pat_gif(avatar_data: bytes, pat_gif_path: Path) -> bytes:
     for frame_index in range(total_output_frames):
         timestamp = frame_index * FRAME_DURATION_MS % total_gif_duration
         pat_frame_index = bisect_right(frame_boundaries, timestamp)
+        cycle_phase = timestamp / total_gif_duration
+        squash = SQUASH_AMOUNT * max(
+            0.0,
+            math.sin(2 * math.pi * (cycle_phase - impact_phase + 0.25)),
+        )
+        squeezed_height = max(1, round(avatar.height * (1 - squash)))
+        squeezed_avatar = avatar.resize(
+            (avatar.width, squeezed_height),
+            Image.Resampling.LANCZOS,
+        )
+        avatar_layer = Image.new("RGBA", avatar.size, (0, 0, 0, 0))
+        avatar_layer.alpha_composite(
+            squeezed_avatar,
+            (0, (avatar.height - squeezed_height) // 2),
+        )
         canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-        canvas.alpha_composite(avatar, avatar_position)
+        canvas.alpha_composite(avatar_layer, avatar_position)
         canvas.alpha_composite(pat_frames[pat_frame_index])
         output_frames.append(_rgba_to_palette(canvas))
 

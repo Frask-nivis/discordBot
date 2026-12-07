@@ -15,7 +15,7 @@ class GeneratePatGifTests(unittest.TestCase):
             first_frame = Image.new("RGBA", (20, 20), (0, 0, 0, 0))
             first_frame.putpixel((0, 0), (0, 255, 0, 255))
             second_frame = Image.new("RGBA", (20, 20), (0, 0, 0, 0))
-            second_frame.putpixel((0, 0), (0, 0, 255, 255))
+            second_frame.putpixel((0, 19), (0, 0, 255, 255))
             first_frame.save(
                 pat_gif_path,
                 format="GIF",
@@ -35,10 +35,22 @@ class GeneratePatGifTests(unittest.TestCase):
             )
 
         with Image.open(BytesIO(generated_gif)) as result:
-            self.assertEqual(result.n_frames, 24)
+            self.assertEqual(result.n_frames, 48)
             self.assertEqual(result.size, (20, 20))
             result.seek(0)
-            self.assertEqual(result.convert("RGBA").getpixel((10, 10)), (255, 0, 0, 255))
+            initial_frame = result.convert("RGBA")
+            self.assertEqual(initial_frame.getpixel((10, 10)), (255, 0, 0, 255))
+            initial_red_pixels = sum(
+                red > 200 and green < 50 and blue < 50
+                for red, green, blue, _ in initial_frame.getdata()
+            )
+            result.seek(3)
+            impact_frame = result.convert("RGBA")
+            impact_red_pixels = sum(
+                red > 200 and green < 50 and blue < 50
+                for red, green, blue, _ in impact_frame.getdata()
+            )
+            self.assertLess(impact_red_pixels, initial_red_pixels)
 
 
 if __name__ == "__main__":

@@ -133,6 +133,8 @@ class Pat(commands.Cog):
         name="pat",
         description="Pat-pat pengguna lain dengan GIF.",
     )
+    @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
+    @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.describe(target="Pilih pengguna yang ingin di-pat.")
     async def pat(
         self,

@@ -41,6 +41,9 @@ python main.py
 Setelah bot online, gunakan `/ping` pada server tempat bot telah diundang.
 Untuk mengirim GIF pat-pat, gunakan `/pat` lalu pilih pengguna lain. File sumber
 `pat.gif` harus tersedia di folder `media`.
+Command ini mendukung DM, group DM, dan server melalui instalasi pengguna.
+Aktifkan **User Install** dengan scope `applications.commands` di Discord
+Developer Portal agar dapat dipakai tanpa memasang bot ke server.
 
 Untuk memakai Ferra melalui DM, buka DM dengan bot lalu gunakan `/ferra`,
 `!ferra`, atau sebut bot diikuti pertanyaan. Bot harus sudah dapat menerima

@@ -12,6 +12,7 @@ berbasis cog agar fitur baru dapat ditambahkan secara terpisah.
 - `/ferra` dapat digunakan di server dan DM bot.
 - `/ferra`, `!ferra`, mention, dan reply dapat menerima attachment untuk dianalisis.
 - `/choose-random-person` dengan wizard interaktif.
+- `/pat` untuk mengirim GIF pat-pat dengan avatar pengguna yang dipilih.
 - Pemilihan satu atau beberapa anggota secara acak.
 - Mode kandidat yang mendukung instalasi aplikasi untuk pengguna.
 - Hasil privat dengan tombol untuk mengundi ulang atau mengakhiri sesi.
@@ -38,6 +39,8 @@ python main.py
 ```
 
 Setelah bot online, gunakan `/ping` pada server tempat bot telah diundang.
+Untuk mengirim GIF pat-pat, gunakan `/pat` lalu pilih pengguna lain. File sumber
+`pat.gif` harus tersedia di folder `media`.
 
 Untuk memakai Ferra melalui DM, buka DM dengan bot lalu gunakan `/ferra`,
 `!ferra`, atau sebut bot diikuti pertanyaan. Bot harus sudah dapat menerima

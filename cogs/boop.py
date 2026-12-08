@@ -9,7 +9,7 @@ from pathlib import Path
 import discord
 from discord import app_commands
 from discord.ext import commands
-from PIL import Image, ImageSequence
+from PIL import Image, ImageChops, ImageDraw, ImageSequence
 
 
 logger = logging.getLogger("discord_bot.boop")
@@ -70,6 +70,12 @@ def _generate_boop_gif(
         (round(width * CHARACTER_FIT), round(height * CHARACTER_FIT)),
         Image.Resampling.LANCZOS,
     )
+    avatar_mask = Image.new("L", avatar.size, 0)
+    ImageDraw.Draw(avatar_mask).ellipse(
+        (0, 0, avatar.width - 1, avatar.height - 1),
+        fill=255,
+    )
+    avatar.putalpha(ImageChops.multiply(avatar.getchannel("A"), avatar_mask))
     avatar_position = (
         round(FINGER_TIP[0] - avatar.width / 2),
         round(FINGER_TIP[1] - avatar.height / 2),

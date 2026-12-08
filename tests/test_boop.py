@@ -61,6 +61,12 @@ class GenerateBoopGifTests(unittest.TestCase):
                 frame.getpixel((FINGER_TIP[0], FINGER_TIP[1]))[:3],
                 (0, 0, 255),
             )
+            avatar_left = round(FINGER_TIP[0] - 50)
+            avatar_top = round(FINGER_TIP[1] - 50)
+            self.assertEqual(
+                frame.getpixel((avatar_left, avatar_top))[3],
+                0,
+            )
 
 
 if __name__ == "__main__":

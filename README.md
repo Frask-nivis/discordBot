@@ -13,6 +13,7 @@ berbasis cog agar fitur baru dapat ditambahkan secara terpisah.
 - `/ferra`, `!ferra`, mention, dan reply dapat menerima attachment untuk dianalisis.
 - `/choose-random-person` dengan wizard interaktif.
 - `/pat` untuk mengirim GIF pat-pat dengan avatar pengguna yang dipilih.
+- `/boop` untuk mengirim GIF boop dengan avatar pengguna yang dipilih.
 - Pemilihan satu atau beberapa anggota secara acak.
 - Mode kandidat yang mendukung instalasi aplikasi untuk pengguna.
 - Hasil privat dengan tombol untuk mengundi ulang atau mengakhiri sesi.
@@ -41,6 +42,8 @@ python main.py
 Setelah bot online, gunakan `/ping` pada server tempat bot telah diundang.
 Untuk mengirim GIF pat-pat, gunakan `/pat` lalu pilih pengguna lain. File sumber
 `pat.gif` harus tersedia di folder `media`.
+Untuk mengirim GIF boop, gunakan `/boop` lalu pilih pengguna lain. GIF hasilnya
+dibuat dari avatar target dan `media/boop_finger.gif`.
 Command ini mendukung DM, group DM, dan server melalui instalasi pengguna.
 Aktifkan **User Install** dengan scope `applications.commands` di Discord
 Developer Portal agar dapat dipakai tanpa memasang bot ke server.

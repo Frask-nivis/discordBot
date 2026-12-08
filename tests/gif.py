@@ -1,299 +1,382 @@
 
+!pip install -q moviepy pillow numpy
+from PIL import Image, ImageSequence, ImageDraw
+from moviepy.video.io.ImageSequenceClip import ImageSequenceClip
+import numpy as np
 import math
-from pathlib import Path
-from math import gcd
-from PIL import Image, ImageDraw
-
-# ==========================================
-# 1. PENGATURAN
-# ==========================================
-
-BASE_DIR = Path("/content") if Path("/content").exists() else Path.cwd()
-
-KARAKTER_PATH = BASE_DIR / "karakter.png"
-GIF_PATH = next(
-    (p for p in BASE_DIR.iterdir()
-     if p.is_file() and p.name.lower() == "eject1.gif"),
-    None
-)
-OUTPUT_PATH = BASE_DIR / "hasil_tweening.gif"
-
-FPS = 20
-SKALA_GEPENG = 0.3
-SKALA_X_GEPENG = 0.1
-
-SIKLUS_PAT = 12
-GEPENG_PER_SIKLUS_PAT = 1
-
-# Posisi Y karakter (0 = atas, 100 = bawah)
-KARAKTER_Y = 5
-
-# Gerakan horizontal karakter, persen lebar canvas.
-# -10 = mulai di luar kiri, 110 = berakhir di luar kanan.
-START_POS = -10
-END_POS = 110
-
-# Jumlah putaran penuh selama animasi
-cycle = 3
-
-# Ukuran karakter
-UKURAN_KARAKTER = (100, 100)
-
-# ==========================================
-# 2. PERIKSA FILE
-# ==========================================
-
-if not KARAKTER_PATH.exists():
-    img = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
-    draw.ellipse(
-        (10, 10, 190, 190),
-        fill=(255, 215, 0, 255),
-        outline=(255, 165, 0, 255),
-        width=6,
-    )
-    img.save(KARAKTER_PATH)
-    print("karakter.png belum ada; gambar lingkaran contoh dibuat.")
-
-if GIF_PATH is None:
-    raise FileNotFoundError(
-        f"Tidak menemukan eject1.gif di {BASE_DIR}. "
-        "Upload eject1.gif ke panel Files Colab."
-    )
-
-# ==========================================
-# 3. BACA GAMBAR DAN GIF
-# ==========================================
-
-karakter = Image.open(KARAKTER_PATH).convert("RGBA")
-karakter = karakter.resize(
-    UKURAN_KARAKTER,
-    Image.Resampling.LANCZOS,
-)
-
-with Image.open(GIF_PATH) as gif:
-    lebar, tinggi = gif.size
-    frames_gif = []
-    durasi_frames = []
-
-    for i in range(gif.n_frames):
-        gif.seek(i)
-        frames_gif.append(gif.convert("RGBA").copy())
-
-        durasi = gif.info.get("duration", 100)
-        durasi_frames.append(max(20, durasi or 100))
-
-# Pastikan semua frame GIF memiliki ukuran canvas yang sama
-frames_normal = []
-
-for frame in frames_gif:
-    if frame.size != (lebar, tinggi):
-        kanvas = Image.new(
-            "RGBA", (lebar, tinggi), (0, 0, 0, 0)
-        )
-        kanvas.alpha_composite(frame)
-        frame = kanvas
-
-    frames_normal.append(frame)
-
-frames_gif = frames_normal
-del frames_normal
-
-# ==========================================
-# 4. HITUNG DURASI ANIMASI
-# ==========================================
-
-total_durasi_gif = sum(durasi_frames)
-DURASI_FRAME_MS = round(1000 / FPS)
-
-frame_per_siklus_pat = (
-    total_durasi_gif // gcd(total_durasi_gif, DURASI_FRAME_MS)
-)
-
-jumlah_frame = frame_per_siklus_pat * SIKLUS_PAT
-DURASI = jumlah_frame / FPS
-
-JUMLAH_SIKLUS_GEPENG = (
-    SIKLUS_PAT * GEPENG_PER_SIKLUS_PAT
-)
-
-print(f"Resolusi canvas: {lebar} x {tinggi}")
-print(f"Durasi GIF sumber: {total_durasi_gif} ms")
-print(f"Jumlah frame hasil: {jumlah_frame}")
-print(f"Durasi hasil: {DURASI:.2f} detik")
-
-# Peringatan awal jika output terlalu besar
-if jumlah_frame > 1500:
-    print(
-        "PERINGATAN: jumlah frame besar. "
-        "Kurangi SIKLUS_PAT atau FPS jika Colab kehabisan RAM."
-    )
-
-# ==========================================
-# 5. AMBIL FRAME GIF SESUAI WAKTU
-# ==========================================
-
-def ambil_frame_gif(waktu_ms):
-    waktu_ms %= total_durasi_gif
-    akumulasi = 0
-
-    for i, durasi in enumerate(durasi_frames):
-        akumulasi += durasi
-
-        if waktu_ms < akumulasi:
-            return frames_gif[i]
-
-    return frames_gif[-1]
-
-# ==========================================
-# 6. ANIMASI KARAKTER
-# ==========================================
-
-def animasi_karakter(t):
-    fase = (
-        2 * math.pi
-        * JUMLAH_SIKLUS_GEPENG
-        * t / DURASI
-    )
-
-    faktor = SKALA_GEPENG * math.sin(fase)
-    skala_y = max(0.1, 1.0 - faktor)
-    skala_x = 1.0 + faktor * SKALA_X_GEPENG
-
-    lebar_baru = max(
-        1, round(karakter.width * skala_x)
-    )
-    tinggi_baru = max(
-        1, round(karakter.height * skala_y)
-    )
-
-    gambar = karakter.resize(
-        (lebar_baru, tinggi_baru),
-        Image.Resampling.LANCZOS,
-    )
-
-    return gambar
-
-def animasi_gerak(t, tinggi_karakter):
-    progres = min(1.0, t / DURASI)
-
-    # Posisi X menggunakan persen seluruh lebar canvas
-    posisi_x = START_POS + (END_POS - START_POS) * progres
-    x = round(lebar * posisi_x / 100)
-
-    # Posisi Y menggunakan persen ruang yang tersedia
-    y = round(
-        (tinggi - karakter.height) * KARAKTER_Y / 100
-    )
-    y += (karakter.height - tinggi_karakter) // 2
-
-    sudut = 360 * cycle * progres
-
-    return x, y, sudut
-
-# ==========================================
-# 7. RENDER DAN SIMPAN SECARA BERTAHAP
-#    Tidak menampung seluruh frame di RAM.
-# ==========================================
-
-import tempfile
 import os
 
-def rgba_ke_palette(frame):
-    # GIF hanya mendukung transparansi 1-bit.
-    rgba = frame.convert("RGBA")
-    alpha = rgba.getchannel("A")
+# ==================================================
+# AUTO-CREATE PLACEHOLDER ASSETS IF MISSING
+# ==================================================
+if not os.path.exists("/content/karakter.png"):
+    # Membuat karakter dummy berwarna biru
+    img = Image.new("RGBA", (250, 250), (100, 149, 237, 255))
+    draw = ImageDraw.Draw(img)
+    draw.ellipse([50, 50, 200, 200], fill=(70, 130, 180, 255))
+    img.save("/content/karakter.png")
+    print("Karakter placeholder dibuat di /content/karakter.png")
 
-    rgb = Image.new("RGB", rgba.size, (0, 0, 0))
-    rgb.paste(rgba, mask=alpha)
+if not os.path.exists("/content/blush.png"):
+    # Membuat blush merah muda transparan
+    img = Image.new("RGBA", (250, 250), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    draw.ellipse([60, 100, 190, 180], fill=(255, 182, 193, 180))
+    img.save("/content/blush.png")
+    print("Blush placeholder dibuat di /content/blush.png")
 
-    palette_img = rgb.quantize(
-        colors=255,
-        method=Image.Quantize.MEDIANCUT,
+# ==================================================
+# CONFIG: ATUR ANIMASI DI SINI
+# ==================================================
+
+CONFIG = { 
+    "character": "/content/karakter.png",
+    "blush": "/content/blush.png",
+    "finger": "/content/boop_finger.gif",
+
+    "output": "/content/boop_result.gif",
+
+    # Kecepatan animasi jari:
+    # 1.0 = normal, 2.0 = 2x cepat, 0.5 = setengah kecepatan
+    "SPEED": 1.0,
+
+    "FPS": 20,
+
+    # Ukuran kanvas mengikuti karakter.
+    # Atur posisi layer dengan koordinat x, y.
+    "CHAR_POS": (0, 0),
+    "FINGER_POS": (0, 0),
+    "BLUSH_POS": (0, 0),
+
+    # Skala aset. 1.0 = ukuran asli.
+    "CHAR_SCALE": 1.0,
+    "FINGER_SCALE": 1.0,
+    "BLUSH_SCALE": 1.0,
+
+    # Waktu kontak boop dalam detik pada timeline OUTPUT.
+    # Sesuaikan dengan animasi jari milikmu.
+    "CONTACT_TIMES": [0.65],
+
+    # Blush muncul sesaat setelah kontak.
+    "BLUSH_DELAY": 0.03,
+    "BLUSH_DURATION": 0.42,
+    "BLUSH_FADE": 0.12,
+
+    # Physics karakter
+    "PUSH_X": 18.0,       # Dorongan horizontal dalam pixel
+    "PUSH_Y": 8.0,        # Dorongan vertikal
+    "ROTATION": 4.0,      # Rotasi maksimal dalam derajat
+    "SQUASH": 0.07,        # Squash/stretch
+    "STIFFNESS": 65.0,    # Kekuatan pegas
+    "DAMPING": 11.0,      # Redaman getaran
+    "PHYSICS_DURATION": 1.0,
+
+    # Tambahkan ke CONFIG
+    "MAX_CHAR_SCALE": 1.0,
+
+    # Posisi ujung jari pada GIF asli (koordinat referensi 498x374)
+    "FINGER_TIP": (230, 260),
+
+    # Ukuran karakter relatif terhadap kanvas GIF
+    "CHAR_FIT": 0.90,
+}
+
+# ==================================================
+# UTILITAS
+# ==================================================
+
+def load_rgba(path):
+    if not os.path.exists(path):
+        raise FileNotFoundError(
+            f"File tidak ditemukan: {path}\n"
+            "Periksa nama file di panel Files Colab."
+        )
+    return Image.open(path).convert("RGBA")
+
+
+def scale_image(image, scale):
+    if scale == 1.0:
+        return image
+    w = max(1, round(image.width * scale))
+    h = max(1, round(image.height * scale))
+    return image.resize((w, h), Image.Resampling.LANCZOS)
+
+
+def alpha_composite_at(canvas, image, pos):
+    """Tempel RGBA ke kanvas pada koordinat x, y."""
+    canvas.alpha_composite(
+        image,
+        (round(pos[0]), round(pos[1]))
     )
 
-    # Indeks 255 dipakai untuk transparansi
-    alpha_mask = alpha.point(
-        lambda a: 255 if a < 128 else 0
+
+# ==========================================
+# LOAD ASET + AUTO SCALE
+# ==========================================
+
+cfg = CONFIG
+
+finger_gif = Image.open(cfg["finger"]).convert("RGBA")
+gif_w, gif_h = finger_gif.size
+
+finger_frames = []
+finger_durations = []
+
+finger_gif = Image.open(cfg["finger"])
+
+for frame in ImageSequence.Iterator(finger_gif):
+    finger_frames.append(frame.convert("RGBA"))
+    finger_durations.append(max(1, frame.info.get("duration", 100)))
+
+# Ambil karakter dan blush
+character = load_rgba(cfg["character"])
+blush = load_rgba(cfg["blush"])
+
+# Pertahankan rasio karakter dan sesuaikan ke kanvas GIF
+fit = cfg["CHAR_FIT"]
+
+scale = min(
+    gif_w * fit / character.width,
+    gif_h * fit / character.height
+)
+
+character = character.resize(
+    (
+        max(1, round(character.width * scale)),
+        max(1, round(character.height * scale))
+    ),
+    Image.Resampling.LANCZOS
+)
+
+# Kanvas output mengikuti GIF jari, bukan ukuran karakter
+W, H = gif_w, gif_h
+
+# Skala titik ujung jari berdasarkan resolusi GIF aktual
+tip_x = round(cfg["FINGER_TIP"][0] * W / 498)
+tip_y = round(cfg["FINGER_TIP"][1] * H / 374)
+
+print("Kanvas GIF:", W, "x", H)
+print("Ukuran karakter:", character.size)
+print("Ujung jari:", (tip_x, tip_y))
+
+# ==================================================
+# MOVIEPY: TIMELINE FRAME JARI
+# ==================================================
+
+# MoviePy membuat timeline berdasarkan durasi asli GIF.
+# SPEED mengubah durasi playback.
+source_duration = sum(finger_durations) / 1000
+speed = max(0.05, float(cfg["SPEED"]))
+duration = source_duration / speed
+
+fps = cfg["FPS"]
+total_frames = max(1, math.ceil(duration * fps))
+
+# Ambil frame jari berdasarkan waktu sumber GIF.
+cumulative = np.cumsum(finger_durations) / 1000
+
+finger_clip = ImageSequenceClip(
+    [np.array(f) for f in finger_frames],
+    durations=[d / 1000 for d in finger_durations]
+)
+
+def get_finger_frame(t):
+    source_t = (t * speed) % source_duration
+
+    idx = min(
+        int(np.searchsorted(cumulative, source_t, side="right")),
+        len(finger_frames) - 1
     )
-    palette_img.paste(255, mask=alpha_mask)
 
-    palette = palette_img.getpalette() or []
-    palette.extend([0] * (768 - len(palette)))
-    palette_img.putpalette(palette[:768])
-    palette_img.info["transparency"] = 255
+    return finger_frames[idx]
 
-    return palette_img
 
-# Gunakan file sementara untuk menyimpan frame satu per satu
-with tempfile.TemporaryDirectory(dir=str(BASE_DIR)) as temp_dir:
-    daftar_frame = []
+# ==================================================
+# PHYSICS: SPRING + DAMPING
+# ==================================================
 
-    for i in range(jumlah_frame):
-        t = i / FPS
+# Hitung respons pegas terhadap setiap boop.
+# Setiap kontak memberikan impuls lalu getaran mereda.
 
-        frame_final = Image.new(
-            "RGBA", (lebar, tinggi), (0, 0, 0, 0)
+contacts = cfg["CONTACT_TIMES"]
+
+def spring_response(t, contact):
+    tau = t - contact
+
+    if tau < 0 or tau > cfg["PHYSICS_DURATION"]:
+        return 0.0, 0.0
+
+    # Underdamped spring response
+    k = cfg["STIFFNESS"]
+    damping = cfg["DAMPING"]
+
+    omega0 = math.sqrt(k)
+    zeta = damping / (2 * omega0)
+
+    if zeta < 1:
+        omega_d = omega0 * math.sqrt(1 - zeta**2)
+        response = (
+            math.exp(-zeta * omega0 * tau)
+            * math.sin(omega_d * tau)
+            / max(omega_d, 0.001)
+        )
+    else:
+        response = math.exp(-damping * tau / 2) * tau
+
+    # Normalisasi supaya impuls awal terasa.
+    return response * omega0, tau
+
+
+def physics_at(t):
+    dx = dy = angle = squash = 0.0
+
+    for contact in contacts:
+        response, tau = spring_response(t, contact)
+
+        if tau < 0 or tau > cfg["PHYSICS_DURATION"]:
+            continue
+
+        dx += cfg["PUSH_X"] * response
+        dy += cfg["PUSH_Y"] * response
+
+        angle += cfg["ROTATION"] * response
+
+        # Squash singkat saat tumbukan, lalu pulih.
+        impact = math.exp(-tau * 16)
+        squash += cfg["SQUASH"] * impact
+
+    return dx, dy, angle, squash
+
+
+# ==================================================
+# RENDER LAYER
+# Urutan: karakter -> blush -> jari
+# ==================================================
+
+def make_frame(t):
+    canvas = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+
+    dx, dy, angle, squash = physics_at(t)
+
+    # ---------- LAYER 1: CHARACTER ----------
+
+    char_w = max(1, round(character.width * (1 + squash)))
+    char_h = max(1, round(character.height * (1 - squash * 0.5)))
+
+    char_frame = character.resize(
+        (char_w, char_h),
+        Image.Resampling.LANCZOS
+    )
+
+    char_frame = char_frame.rotate(
+        angle,
+        resample=Image.Resampling.BICUBIC,
+        expand=True
+    )
+
+    # Pusat karakter ditempatkan tepat di ujung jari.
+    # Physics tetap boleh menggeser karakter saat terjadi boop.
+    px = tip_x - char_frame.width / 2 + dx
+    py = tip_y - char_frame.height / 2 + dy
+
+    alpha_composite_at(canvas, char_frame, (px, py))
+
+    # ---------- LAYER 2: BLUSH ----------
+    blush_alpha = 0.0
+
+    for contact in contacts:
+        bt = t - contact - cfg["BLUSH_DELAY"]
+
+        if 0 <= bt <= cfg["BLUSH_DURATION"]:
+            fade = min(
+                1.0,
+                bt / max(cfg["BLUSH_FADE"], 0.001),
+                (cfg["BLUSH_DURATION"] - bt)
+                / max(cfg["BLUSH_FADE"], 0.001)
+            )
+            blush_alpha = max(blush_alpha, max(0.0, fade))
+
+    if blush_alpha > 0:
+        blush_frame = blush.copy()
+        alpha = blush_frame.getchannel("A").point(
+            lambda a: round(a * blush_alpha)
+        )
+        blush_frame.putalpha(alpha)
+
+        alpha_composite_at(
+            canvas,
+            blush_frame,
+            cfg["BLUSH_POS"]
         )
 
-        # Ambil frame GIF sumber
-        frame_tangan = ambil_frame_gif(round(t * 1000))
+    # ---------- LAYER 3: BOOP FINGER ----------
+    finger_frame = get_finger_frame(t)
 
-        # Tempel GIF sebagai latar
-        frame_final.alpha_composite(frame_tangan, (0, 0))
+    alpha_composite_at(
+         canvas,
+         finger_frame,
+         cfg["FINGER_POS"]
+    )
 
-        # Buat dan putar karakter
-        frame_karakter = animasi_karakter(t)
-        x, y, sudut = animasi_gerak(t, frame_karakter.height)
+    return canvas
 
-        frame_karakter = frame_karakter.rotate(
-            sudut,
-            resample=Image.Resampling.BICUBIC,
-            expand=True,
-        )
 
-        # Koreksi posisi agar pusat karakter mengikuti jalur
-        x -= (frame_karakter.width - karakter.width) // 2
-        y -= (frame_karakter.height - karakter.height) // 2
+# ==================================================
+# RENDER SEMUA FRAME
+# ==================================================
 
-        # Tempel karakter; koordinat negatif aman dan terpotong canvas
-        frame_final.alpha_composite(frame_karakter, (x, y))
+rgba_frames = []
 
-        # Simpan frame palet ke disk, bukan menahan semuanya di RAM
-        frame_palette = rgba_ke_palette(frame_final)
-        path_frame = Path(temp_dir) / f"frame_{i:06d}.png"
-        frame_palette.save(path_frame)
-        daftar_frame.append(path_frame)
+for i in range(total_frames):
+    t = i / fps
+    rgba_frames.append(make_frame(t))
 
-        if (i + 1) % 50 == 0 or i + 1 == jumlah_frame:
-            print(f"Render: {i + 1}/{jumlah_frame} frame")
+    if i % 20 == 0:
+        print(f"Rendering: {i}/{total_frames}")
 
-        del frame_final, frame_karakter, frame_palette
+# ==================================================
+# EXPORT TRANSPARENT GIF
+# ================================================== 
 
-    # Buka frame satu per satu untuk membuat GIF
-    gambar_pertama = Image.open(daftar_frame[0])
-    gambar_berikutnya = []
+# Buat palet bersama agar warna antarfame konsisten.
+palette_source = rgba_frames[0].convert("RGB").quantize(
+    colors=255,
+    method=Image.Quantize.MEDIANCUT
+)
 
-    try:
-        for path_frame in daftar_frame[1:]:
-            gambar_berikutnya.append(Image.open(path_frame))
+palette = [0, 0, 0] + palette_source.getpalette()[:765]
+palette += [0] * (768 - len(palette))
 
-        gambar_pertama.save(
-            OUTPUT_PATH,
-            save_all=True,
-            append_images=gambar_berikutnya,
-            duration=DURASI_FRAME_MS,
-            loop=0,
-            disposal=2,
-            transparency=255,
-            optimize=False,
-        )
-    finally:
-        gambar_pertama.close()
-        for gambar in gambar_berikutnya:
-            gambar.close()
+indexed_frames = []
 
-print(f"\nGIF berhasil dibuat: {OUTPUT_PATH}")
-print(f"Resolusi: {lebar} x {tinggi}")
-print(f"Jumlah frame: {jumlah_frame}")
-print(f"Durasi: {DURASI:.2f} detik")
+for frame in rgba_frames:
+    rgba = np.array(frame)
+
+    rgb = Image.fromarray(rgba[:, :, :3], "RGB")
+    indexed = np.array(
+        rgb.quantize(palette=palette_source),
+        dtype=np.uint8
+    )
+
+    indexed = (indexed.astype(np.uint16) + 1).astype(np.uint8)
+    indexed[rgba[:, :, 3] < 128] = 0
+
+    p = Image.fromarray(indexed, "P")
+    p.putpalette(palette)
+    indexed_frames.append(p)
+
+indexed_frames[0].save(
+    cfg["output"],
+    save_all=True,
+    append_images=indexed_frames[1:],
+    duration=round(1000 / fps),
+    loop=0,
+    transparency=0,
+    disposal=2,
+    optimize=False
+)
+
+print("Selesai:", cfg["output"])
+
+from IPython.display import display, Image as DisplayImage
+display(DisplayImage(filename=cfg["output"]))

@@ -19,6 +19,7 @@ FPS = 20
 FRAME_DURATION_MS = 1000 // FPS
 FINGER_TIP = (267, 197)
 CHARACTER_FIT = 0.9
+CHARACTER_MARGIN = 12
 CONTACT_TIME = 0.65
 JIGGLE_DURATION = 0.9
 
@@ -76,8 +77,15 @@ def _generate_boop_gif(
         fill=255,
     )
     avatar.putalpha(ImageChops.multiply(avatar.getchannel("A"), avatar_mask))
+    canvas_width = avatar.width + CHARACTER_MARGIN * 2
+    canvas_tip_x = canvas_width // 2
+    finger_crop_left = FINGER_TIP[0] - canvas_tip_x
+    finger_frames = [
+        frame.crop((finger_crop_left, 0, finger_crop_left + canvas_width, height))
+        for frame in finger_frames
+    ]
     avatar_position = (
-        round(FINGER_TIP[0] - avatar.width / 2),
+        round(canvas_tip_x - avatar.width / 2),
         round(FINGER_TIP[1] - avatar.height / 2),
     )
 
@@ -142,7 +150,7 @@ def _generate_boop_gif(
             ),
         )
 
-        canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        canvas = Image.new("RGBA", (canvas_width, height), (0, 0, 0, 0))
         canvas.alpha_composite(character_layer, avatar_position)
         canvas.alpha_composite(finger_frame)
         output_frames.append(_rgba_to_palette(canvas))
@@ -207,8 +215,13 @@ class Boop(commands.Cog):
             await interaction.followup.send(f"Gagal membuat GIF boop: {exc}")
             return
 
+        embed = discord.Embed(
+            description=f"{target.mention} booped by {interaction.user.mention}",
+            colour=discord.Colour.blurple(),
+        )
+        embed.set_image(url="attachment://boop_result.gif")
         await interaction.followup.send(
-            content=f"{target.mention} booped by {interaction.user.mention}",
+            embed=embed,
             file=discord.File(BytesIO(gif_data), filename="boop_result.gif"),
             allowed_mentions=discord.AllowedMentions(
                 users=[interaction.user, target],

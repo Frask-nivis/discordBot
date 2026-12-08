@@ -49,19 +49,19 @@ class GenerateBoopGifTests(unittest.TestCase):
             )
 
         with Image.open(BytesIO(generated_gif)) as result:
-            self.assertEqual(result.size, (498, 373))
+            self.assertEqual(result.size, (124, 373))
             self.assertEqual(result.info["loop"], 0)
             result.seek(0)
             frame = result.convert("RGBA")
             self.assertEqual(
-                frame.getpixel((FINGER_TIP[0] - 20, FINGER_TIP[1]))[:3],
+                frame.getpixel((result.width // 2 - 20, FINGER_TIP[1]))[:3],
                 (255, 0, 0),
             )
             self.assertEqual(
-                frame.getpixel((FINGER_TIP[0], FINGER_TIP[1]))[:3],
+                frame.getpixel((result.width // 2, FINGER_TIP[1]))[:3],
                 (0, 0, 255),
             )
-            avatar_left = round(FINGER_TIP[0] - 50)
+            avatar_left = round(result.width // 2 - 50)
             avatar_top = round(FINGER_TIP[1] - 50)
             self.assertEqual(
                 frame.getpixel((avatar_left, avatar_top))[3],

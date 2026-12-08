@@ -1,52 +1,46 @@
+
 import math
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageSequence
+from math import gcd
+from PIL import Image, ImageDraw
 
 # ==========================================
-# 1. PENGATURAN PATH (AMAN UNTUK COLAB)
+# 1. PENGATURAN
 # ==========================================
-
-def temukan_file(nama_file: str, folder_utama: Path) -> Path | None:
-    """Cari file persis atau case-insensitive di folder utama dan folder kerja saat ini."""
-    kandidat_folder = [folder_utama]
-    if Path.cwd() != folder_utama:
-        kandidat_folder.append(Path.cwd())
-
-    target_lower = nama_file.lower()
-    for folder in kandidat_folder:
-        if not folder.exists():
-            continue
-        exact = folder / nama_file
-        if exact.exists():
-            return exact
-        for item in folder.iterdir():
-            if item.is_file() and item.name.lower() == target_lower:
-                return item
-    return None
-
 
 BASE_DIR = Path("/content") if Path("/content").exists() else Path.cwd()
 
-KARAKTER_PATH = temukan_file("karakter.png", BASE_DIR) or (BASE_DIR / "karakter.png")
-GIF_PATH = temukan_file("Pat.gif", BASE_DIR)
-OUTPUT_PATH = BASE_DIR / "patpat.gif"
+KARAKTER_PATH = BASE_DIR / "karakter.png"
+GIF_PATH = next(
+    (p for p in BASE_DIR.iterdir()
+     if p.is_file() and p.name.lower() == "eject1.gif"),
+    None
+)
+OUTPUT_PATH = BASE_DIR / "hasil_tweening.gif"
 
 FPS = 20
 SKALA_GEPENG = 0.3
+SKALA_X_GEPENG = 0.1
 
-SIKLUS_PAT = 12          # Pat GIF berulang 12 kali
-GEPENG_PER_SIKLUS_PAT = 1  # 1 siklus gepeng per loop Pat
-KECEPATAN = 20      # Kecepatan animasi
+SIKLUS_PAT = 12
+GEPENG_PER_SIKLUS_PAT = 1
 
-# Posisi dalam persentase canvas (0–100%)
-KARAKTER_X = 50  # Horizontal karakter
-KARAKTER_Y = 300  # Vertikal karakter
+# Posisi Y karakter (0 = atas, 100 = bawah)
+KARAKTER_Y = 5
 
-TANGAN_X = 0     # Horizontal tangan
-TANGAN_Y = 0     # Vertikal tangan
+# Gerakan horizontal karakter, persen lebar canvas.
+# -10 = mulai di luar kiri, 110 = berakhir di luar kanan.
+START_POS = -10
+END_POS = 110
+
+# Jumlah putaran penuh selama animasi
+cycle = 3
+
+# Ukuran karakter
+UKURAN_KARAKTER = (100, 100)
 
 # ==========================================
-# 2. MEMBUAT GAMBAR DEFAULT JIKA BELUM ADA
+# 2. PERIKSA FILE
 # ==========================================
 
 if not KARAKTER_PATH.exists():
@@ -59,88 +53,100 @@ if not KARAKTER_PATH.exists():
         width=6,
     )
     img.save(KARAKTER_PATH)
+    print("karakter.png belum ada; gambar lingkaran contoh dibuat.")
 
-
-if GIF_PATH is None or not GIF_PATH.exists():
-    isi_folder = [p.name for p in BASE_DIR.iterdir()] if BASE_DIR.exists() else []
+if GIF_PATH is None:
     raise FileNotFoundError(
-        f"GIF 'Pat.gif' (atau 'pat.gif') tidak ditemukan di {BASE_DIR}. "
-        f"Isi folder saat ini: {isi_folder}"
+        f"Tidak menemukan eject1.gif di {BASE_DIR}. "
+        "Upload eject1.gif ke panel Files Colab."
     )
 
-
 # ==========================================
-# 3. LOAD KARAKTER DAN GIF
+# 3. BACA GAMBAR DAN GIF
 # ==========================================
 
 karakter = Image.open(KARAKTER_PATH).convert("RGBA")
-UKURAN_KARAKTER = (100, 100)
-
 karakter = karakter.resize(
     UKURAN_KARAKTER,
     Image.Resampling.LANCZOS,
 )
-gif = Image.open(GIF_PATH)
 
-lebar, tinggi = gif.size
+with Image.open(GIF_PATH) as gif:
+    lebar, tinggi = gif.size
+    frames_gif = []
+    durasi_frames = []
 
-frames_gif = []
-durasi_frames = []
+    for i in range(gif.n_frames):
+        gif.seek(i)
+        frames_gif.append(gif.convert("RGBA").copy())
 
-for i in range(gif.n_frames):
-    gif.seek(i)
-    frame = gif.convert("RGBA").copy()
+        durasi = gif.info.get("duration", 100)
+        durasi_frames.append(max(20, durasi or 100))
 
+# Pastikan semua frame GIF memiliki ukuran canvas yang sama
+frames_normal = []
+
+for frame in frames_gif:
     if frame.size != (lebar, tinggi):
-        canvas = Image.new("RGBA", (lebar, tinggi), (0, 0, 0, 0))
-        canvas.alpha_composite(frame)
-        frame = canvas
+        kanvas = Image.new(
+            "RGBA", (lebar, tinggi), (0, 0, 0, 0)
+        )
+        kanvas.alpha_composite(frame)
+        frame = kanvas
 
-    frames_gif.append(frame)
+    frames_normal.append(frame)
 
-    durasi_frame = gif.info.get("duration", 100)
-    durasi_frames.append(max(20, durasi_frame or 100))
-
-gif.close()
-
+frames_gif = frames_normal
+del frames_normal
 
 # ==========================================
-# 4. DURASI LOOP YANG SINKRON
+# 4. HITUNG DURASI ANIMASI
 # ==========================================
-
-from math import gcd
 
 total_durasi_gif = sum(durasi_frames)
-
-# Durasi satu frame hasil.
 DURASI_FRAME_MS = round(1000 / FPS)
 
-# Cari jumlah frame minimum agar batas loop output
-# kembali tepat ke fase awal Pat.gif.
 frame_per_siklus_pat = (
-    total_durasi_gif
-    // gcd(total_durasi_gif, DURASI_FRAME_MS)
+    total_durasi_gif // gcd(total_durasi_gif, DURASI_FRAME_MS)
 )
 
-# Durasi total otomatis mengikuti siklus Pat.
 jumlah_frame = frame_per_siklus_pat * SIKLUS_PAT
-
 DURASI = jumlah_frame / FPS
 
-# Karakter menyelesaikan satu siklus gepeng
-# setiap satu siklus Pat.gif.
 JUMLAH_SIKLUS_GEPENG = (
     SIKLUS_PAT * GEPENG_PER_SIKLUS_PAT
 )
 
-print(f"Durasi Pat.gif: {total_durasi_gif} ms")
-print(f"Jumlah siklus Pat: {SIKLUS_PAT}")
-print(f"Durasi hasil: {DURASI:.2f} detik")
+print(f"Resolusi canvas: {lebar} x {tinggi}")
+print(f"Durasi GIF sumber: {total_durasi_gif} ms")
 print(f"Jumlah frame hasil: {jumlah_frame}")
+print(f"Durasi hasil: {DURASI:.2f} detik")
 
+# Peringatan awal jika output terlalu besar
+if jumlah_frame > 1500:
+    print(
+        "PERINGATAN: jumlah frame besar. "
+        "Kurangi SIKLUS_PAT atau FPS jika Colab kehabisan RAM."
+    )
 
 # ==========================================
-# 5. ANIMASI KARAKTER PADA CANVAS TETAP
+# 5. AMBIL FRAME GIF SESUAI WAKTU
+# ==========================================
+
+def ambil_frame_gif(waktu_ms):
+    waktu_ms %= total_durasi_gif
+    akumulasi = 0
+
+    for i, durasi in enumerate(durasi_frames):
+        akumulasi += durasi
+
+        if waktu_ms < akumulasi:
+            return frames_gif[i]
+
+    return frames_gif[-1]
+
+# ==========================================
+# 6. ANIMASI KARAKTER
 # ==========================================
 
 def animasi_karakter(t):
@@ -152,87 +158,49 @@ def animasi_karakter(t):
 
     faktor = SKALA_GEPENG * math.sin(fase)
     skala_y = max(0.1, 1.0 - faktor)
+    skala_x = 1.0 + faktor * SKALA_X_GEPENG
 
-    lebar_baru = karakter.width
+    lebar_baru = max(
+        1, round(karakter.width * skala_x)
+    )
     tinggi_baru = max(
-        1,
-        round(karakter.height * skala_y),
+        1, round(karakter.height * skala_y)
     )
 
-    karakter_resize = karakter.resize(
+    gambar = karakter.resize(
         (lebar_baru, tinggi_baru),
         Image.Resampling.LANCZOS,
     )
 
-    canvas_karakter = Image.new(
-        "RGBA",
-        karakter.size,
-        (0, 0, 0, 0),
+    return gambar
+
+def animasi_gerak(t, tinggi_karakter):
+    progres = min(1.0, t / DURASI)
+
+    # Posisi X menggunakan persen seluruh lebar canvas
+    posisi_x = START_POS + (END_POS - START_POS) * progres
+    x = round(lebar * posisi_x / 100)
+
+    # Posisi Y menggunakan persen ruang yang tersedia
+    y = round(
+        (tinggi - karakter.height) * KARAKTER_Y / 100
     )
+    y += (karakter.height - tinggi_karakter) // 2
 
-    x = (karakter.width - lebar_baru) // 2
-    y = (karakter.height - tinggi_baru) // 2
+    sudut = 360 * cycle * progres
 
-    canvas_karakter.alpha_composite(
-        karakter_resize,
-        (x, y),
-    )
-
-    return canvas_karakter
-
-
+    return x, y, sudut
 
 # ==========================================
-# 6. KOMPOSIT GAMBAR DAN GIF
+# 7. RENDER DAN SIMPAN SECARA BERTAHAP
+#    Tidak menampung seluruh frame di RAM.
 # ==========================================
 
-jumlah_frame = round(DURASI * FPS)
-hasil_frames = []
-
-for i in range(jumlah_frame):
-    t = i / FPS
-
-    frame_final = Image.new(
-        "RGBA",
-        (lebar, tinggi),
-        (0, 0, 0, 0),
-    )
-
-    # 1. Animasi karakter
-    frame_karakter = animasi_karakter(t)
-
-    # Posisi karakter berdasarkan persen canvas
-    x = round((lebar - frame_karakter.width) * KARAKTER_X / 100)
-    y = round((tinggi - frame_karakter.height) * KARAKTER_Y / 100)
-    print(f"Posisi karakter: ({x}, {y})")
-
-
-    frame_final.alpha_composite(
-        frame_karakter,
-        (x, y),
-    )
-
-    # 2. AMBIL FRAME PAT TERBARU PADA SETIAP ITERASI
-    frame_tangan = ambil_frame_gif(round(t * 1000))
-
-    # Posisi Pat berdasarkan persen canvas
-    tx = round((lebar - frame_tangan.width) * TANGAN_X / 100)
-    ty = round((tinggi - frame_tangan.height) * TANGAN_Y / 100)
-
-    frame_final.alpha_composite(
-        frame_tangan,
-        (tx, ty),
-    )
-
-    hasil_frames.append(frame_final)
-
-print(f"Total frame selesai dirender: {len(hasil_frames)}")
-
-# ==========================================
-# 7. SIMPAN GIF DENGAN TRANSPARANSI
-# ==========================================
+import tempfile
+import os
 
 def rgba_ke_palette(frame):
+    # GIF hanya mendukung transparansi 1-bit.
     rgba = frame.convert("RGBA")
     alpha = rgba.getchannel("A")
 
@@ -244,34 +212,88 @@ def rgba_ke_palette(frame):
         method=Image.Quantize.MEDIANCUT,
     )
 
-    alpha_mask = alpha.point(lambda a: 255 if a < 128 else 0)
+    # Indeks 255 dipakai untuk transparansi
+    alpha_mask = alpha.point(
+        lambda a: 255 if a < 128 else 0
+    )
     palette_img.paste(255, mask=alpha_mask)
 
     palette = palette_img.getpalette() or []
-    if len(palette) < 768:
-        palette.extend([0] * (768 - len(palette)))
-
-    palette_img.putpalette(palette)
+    palette.extend([0] * (768 - len(palette)))
+    palette_img.putpalette(palette[:768])
     palette_img.info["transparency"] = 255
 
     return palette_img
 
+# Gunakan file sementara untuk menyimpan frame satu per satu
+with tempfile.TemporaryDirectory(dir=str(BASE_DIR)) as temp_dir:
+    daftar_frame = []
 
-frames_palette = [rgba_ke_palette(frame) for frame in hasil_frames]
+    for i in range(jumlah_frame):
+        t = i / FPS
 
-frames_palette[0].save(
-    OUTPUT_PATH,
-    save_all=True,
-    append_images=frames_palette[1:],
-    duration=DURASI_FRAME_MS,
-    loop=0,
-    disposal=2,
-    transparency=255,
-    optimize=False,
-)
+        frame_final = Image.new(
+            "RGBA", (lebar, tinggi), (0, 0, 0, 0)
+        )
 
-print(f"GIF berhasil dibuat: {OUTPUT_PATH}")
-print(f"Sumber GIF: {GIF_PATH}")
+        # Ambil frame GIF sumber
+        frame_tangan = ambil_frame_gif(round(t * 1000))
+
+        # Tempel GIF sebagai latar
+        frame_final.alpha_composite(frame_tangan, (0, 0))
+
+        # Buat dan putar karakter
+        frame_karakter = animasi_karakter(t)
+        x, y, sudut = animasi_gerak(t, frame_karakter.height)
+
+        frame_karakter = frame_karakter.rotate(
+            sudut,
+            resample=Image.Resampling.BICUBIC,
+            expand=True,
+        )
+
+        # Koreksi posisi agar pusat karakter mengikuti jalur
+        x -= (frame_karakter.width - karakter.width) // 2
+        y -= (frame_karakter.height - karakter.height) // 2
+
+        # Tempel karakter; koordinat negatif aman dan terpotong canvas
+        frame_final.alpha_composite(frame_karakter, (x, y))
+
+        # Simpan frame palet ke disk, bukan menahan semuanya di RAM
+        frame_palette = rgba_ke_palette(frame_final)
+        path_frame = Path(temp_dir) / f"frame_{i:06d}.png"
+        frame_palette.save(path_frame)
+        daftar_frame.append(path_frame)
+
+        if (i + 1) % 50 == 0 or i + 1 == jumlah_frame:
+            print(f"Render: {i + 1}/{jumlah_frame} frame")
+
+        del frame_final, frame_karakter, frame_palette
+
+    # Buka frame satu per satu untuk membuat GIF
+    gambar_pertama = Image.open(daftar_frame[0])
+    gambar_berikutnya = []
+
+    try:
+        for path_frame in daftar_frame[1:]:
+            gambar_berikutnya.append(Image.open(path_frame))
+
+        gambar_pertama.save(
+            OUTPUT_PATH,
+            save_all=True,
+            append_images=gambar_berikutnya,
+            duration=DURASI_FRAME_MS,
+            loop=0,
+            disposal=2,
+            transparency=255,
+            optimize=False,
+        )
+    finally:
+        gambar_pertama.close()
+        for gambar in gambar_berikutnya:
+            gambar.close()
+
+print(f"\nGIF berhasil dibuat: {OUTPUT_PATH}")
 print(f"Resolusi: {lebar} x {tinggi}")
 print(f"Jumlah frame: {jumlah_frame}")
-print(f"Durasi: {DURASI} detik")
+print(f"Durasi: {DURASI:.2f} detik")

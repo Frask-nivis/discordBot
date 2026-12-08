@@ -28,7 +28,7 @@ CONVERT_MAX_DURATION_SECONDS = 10 * 60
 PAGE_TEXT_MAX_CHARS = 6000
 CONVERT_MAX_UPLOAD_BYTES = max(
     1,
-    int(os.getenv("FERRA_CONVERT_MAX_UPLOAD_MB", "8")),
+    int(os.getenv("FERRA_CONVERT_MAX_UPLOAD_MB", "9")),
 ) * 1024 * 1024
 
 
@@ -140,6 +140,7 @@ def _find_downloaded_file(folder: Path) -> Path | None:
     candidates = [
         item for item in folder.rglob("*")
         if item.is_file()
+        and item.name != ".ferra-ytdlp-cookies.txt"
         and not item.name.endswith((".part", ".ytdl", ".temp"))
     ]
     if not candidates:
@@ -150,6 +151,7 @@ def _find_downloaded_file(folder: Path) -> Path | None:
 def _download_video(url: str, folder: str) -> DownloadedVideo | None:
     _validate_public_url(url)
     target = Path(folder)
+    has_ffmpeg = shutil.which("ffmpeg") is not None
     options = {
         "outtmpl": str(target / "%(title).100s.%(ext)s"),
         "noplaylist": True,
@@ -158,16 +160,46 @@ def _download_video(url: str, folder: str) -> DownloadedVideo | None:
         "restrictfilenames": True,
         "socket_timeout": CONVERT_TIMEOUT_SECONDS,
         "max_filesize": CONVERT_MAX_UPLOAD_BYTES,
-        "format": "bv*[height<=720]+ba/b[height<=720]/b",
-        "merge_output_format": "mp4",
+        "format": (
+            "bv*[height<=720]+ba/b[height<=720]/b"
+            if has_ffmpeg
+            else "b[height<=720]/b"
+        ),
     }
+    if has_ffmpeg:
+        options["merge_output_format"] = "mp4"
+    cookie_value = os.getenv("FERRA_YTDLP_COOKIES", "")
+    if cookie_value.strip():
+        first_line = cookie_value.lstrip().splitlines()[0]
+        contains_cookie_data = (
+            "\n" in cookie_value
+            or "\r" in cookie_value
+            or first_line.startswith("# Netscape HTTP Cookie File")
+        )
+        if contains_cookie_data:
+            cookie_path = target / ".ferra-ytdlp-cookies.txt"
+            try:
+                cookie_path.write_text(cookie_value, encoding="utf-8")
+            except OSError as exc:
+                raise LinkConversionError("Isi cookies tidak bisa disimpan sementara.") from exc
+        else:
+            cookie_path = Path(cookie_value.strip()).expanduser()
+            if not cookie_path.is_file():
+                raise LinkConversionError(
+                    "FERRA_YTDLP_COOKIES harus berupa path file atau isi cookies Netscape."
+                )
+        options["cookiefile"] = str(cookie_path)
 
     try:
         with yt_dlp.YoutubeDL(options) as downloader:
             info = downloader.extract_info(url, download=False)
             if not info or info.get("_type") == "playlist":
                 return None
-            if info.get("vcodec") in {None, "none"}:
+            formats = info.get("formats") or []
+            has_video = info.get("vcodec") not in {None, "none"} or any(
+                item.get("vcodec") not in {None, "none"} for item in formats
+            )
+            if not has_video:
                 return None
             duration = info.get("duration")
             if duration and duration > CONVERT_MAX_DURATION_SECONDS:
@@ -180,6 +212,15 @@ def _download_video(url: str, folder: str) -> DownloadedVideo | None:
         message = str(exc).lower()
         if "file is larger than max-filesize" in message or "max_filesize" in message:
             raise LinkConversionError("Video terlalu besar untuk dikirim ke Discord.") from exc
+        if "instagram" in message and ("login required" in message or "rate-limit" in message):
+            raise LinkConversionError(
+                "Instagram membatasi akses atau meminta login. Atur FERRA_YTDLP_COOKIES "
+                "ke path atau isi cookies Netscape dari akun yang memiliki akses."
+            ) from exc
+        if "unable to extract webpage video data" in message:
+            raise LinkConversionError(
+                "TikTok gagal menyediakan data video. Perbarui yt-dlp ke versi terbaru lalu coba lagi."
+            ) from exc
         raise LinkConversionError("Video tidak bisa diunduh dari link itu.") from exc
     except (OSError, ValueError) as exc:
         raise LinkConversionError("Video gagal diproses.") from exc

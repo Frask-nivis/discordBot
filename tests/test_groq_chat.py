@@ -385,6 +385,8 @@ class GroqChatTests(unittest.TestCase):
             if tool["function"]["name"] == "search_web"
         )
         self.assertIn("call the search_web tool before answering", system_prompt)
+        self.assertIn("Reply in that same language", system_prompt)
+        self.assertIn("Indonesian for Indonesian messages and English for English messages", system_prompt)
         self.assertIn("Jangan menebak", search_tool["function"]["description"])
         for call in completions.calls:
             self.assertEqual(call["model"], MODEL_NAME)

@@ -37,6 +37,13 @@ class DiscordBot(commands.Bot):
 		if self.user is not None:
 			logger.info("Logged in as %s (ID: %s)", self.user, self.user.id)
 
+			# Jalankan sekali untuk mengganti avatar, lalu hapus/komentari setelah berhasil
+			avatar_path = Path(__file__).with_name("avatar.gif")
+			with open(avatar_path, "rb") as image:
+				await self.user.edit(avatar=image.read())
+			logger.info("Avatar GIF berhasil diperbarui!")
+
+
 
 def main() -> None:
 	token = os.getenv("DISCORD_TOKEN")

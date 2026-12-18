@@ -1602,6 +1602,7 @@ class GroqChat(commands.Cog):
 
     @app_commands.command(name="ferra", description="Tanya Ferra dengan konteks ringkas per user.")
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
+    @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.describe(
         question="Pertanyaan Anda untuk Groq.",
         attachment="File yang ingin dianalisis (maksimal 10 MB).",

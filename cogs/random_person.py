@@ -58,6 +58,8 @@ class RandomPerson(commands.Cog):
         name="choose-random-person",
         description="Buka wizard untuk memilih orang secara acak.",
     )
+    @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
+    @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.describe(count="Jumlah orang yang ingin dipilih.")
     async def choose_random_person(
         self,

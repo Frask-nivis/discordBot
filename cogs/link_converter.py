@@ -350,6 +350,8 @@ class LinkConverter(commands.Cog):
             return _format_page_context(page)
 
     @app_commands.command(name="convert", description="Ambil video dari link atau jelaskan isi link.")
+    @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
+    @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.describe(
         url="Link publik http/https. Kosongkan jika command membalas pesan yang berisi link.",
     )

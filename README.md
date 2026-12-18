@@ -9,7 +9,8 @@ berbasis cog agar fitur baru dapat ditambahkan secara terpisah.
 - `/ping` untuk memeriksa latency bot.
 - `/ferra` untuk bertanya kepada asisten AI.
 - `!ferra` untuk bertanya melalui prefix command di server atau DM.
-- `/ferra` dapat digunakan di server dan DM bot.
+- Semua slash command dapat digunakan di server, DM, group DM, dan server
+  melalui instalasi pengguna, termasuk saat bot tidak dipasang ke server.
 - `/ferra`, `!ferra`, mention, dan reply dapat menerima attachment untuk dianalisis.
 - `/choose-random-person` dengan wizard interaktif.
 - `/pat` untuk mengirim GIF pat-pat dengan avatar pengguna yang dipilih.
@@ -52,11 +53,14 @@ bila memungkinkan; avatar yang tidak terdeteksi memakai posisi default.
 Command ini mendukung DM, group DM, dan server melalui instalasi pengguna.
 Aktifkan **User Install** dengan scope `applications.commands` di Discord
 Developer Portal agar dapat dipakai tanpa memasang bot ke server.
+Mode `Dari kandidat` pada `/choose-random-person` dapat digunakan tanpa bot
+terpasang; mode otomatis tetap membutuhkan bot terpasang dan akses member server.
+Command prefix seperti `!ferra` dan `!convert` tetap memerlukan bot terpasang.
 
-Untuk memakai Ferra melalui DM, buka DM dengan bot lalu gunakan `/ferra`,
-`!ferra`, atau sebut bot diikuti pertanyaan. Bot harus sudah dapat menerima
-pesan langsung dari akunmu, dan **Message Content Intent** perlu aktif untuk
-format `!ferra` atau mention.
+Untuk memakai Ferra melalui DM, gunakan `/ferra` atau buka DM dengan bot untuk
+memakai `!ferra` dan mention. Bot harus sudah dapat menerima pesan langsung
+dari akunmu, dan **Message Content Intent** perlu aktif untuk format prefix
+atau mention.
 
 ## Attachment
 

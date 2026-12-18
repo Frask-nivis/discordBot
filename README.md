@@ -14,6 +14,7 @@ berbasis cog agar fitur baru dapat ditambahkan secara terpisah.
 - `/choose-random-person` dengan wizard interaktif.
 - `/pat` untuk mengirim GIF pat-pat dengan avatar pengguna yang dipilih.
 - `/boop` untuk mengirim GIF boop dengan avatar pengguna yang dipilih.
+- `/glanze` untuk menambahkan sepasang mata animasi ke avatar pengguna.
 - Pemilihan satu atau beberapa anggota secara acak.
 - Mode kandidat yang mendukung instalasi aplikasi untuk pengguna.
 - Hasil privat dengan tombol untuk mengundi ulang atau mengakhiri sesi.
@@ -44,6 +45,9 @@ Untuk mengirim GIF pat-pat, gunakan `/pat` lalu pilih pengguna lain. File sumber
 `pat.gif` harus tersedia di folder `media`.
 Untuk mengirim GIF boop, gunakan `/boop` lalu pilih pengguna lain. GIF hasilnya
 dibuat dari avatar target dan `media/boop_finger.gif`.
+Untuk mengirim GIF glanze, gunakan `/glanze` lalu pilih pengguna lain. GIF hasilnya
+dibuat dari avatar target yang dipotong bulat dan dua salinan animasi
+`media/glance.gif`.
 Command ini mendukung DM, group DM, dan server melalui instalasi pengguna.
 Aktifkan **User Install** dengan scope `applications.commands` di Discord
 Developer Portal agar dapat dipakai tanpa memasang bot ke server.

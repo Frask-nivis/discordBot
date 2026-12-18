@@ -30,6 +30,7 @@ class DiscordBot(commands.Bot):
 		await self.load_extension("cogs.link_converter")
 		await self.load_extension("cogs.pat")
 		await self.load_extension("cogs.boop")
+		await self.load_extension("cogs.glanze")
 		synced_commands = await self.tree.sync()
 		logger.info("Synchronized %d application command(s)", len(synced_commands))
 

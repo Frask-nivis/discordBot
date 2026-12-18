@@ -47,7 +47,8 @@ Untuk mengirim GIF boop, gunakan `/boop` lalu pilih pengguna lain. GIF hasilnya
 dibuat dari avatar target dan `media/boop_finger.gif`.
 Untuk mengirim GIF glanze, gunakan `/glanze` lalu pilih pengguna lain. GIF hasilnya
 dibuat dari avatar target yang dipotong bulat dan dua salinan animasi
-`media/glance.gif`.
+`media/glance.gif`. Posisi dan ukuran mata dideteksi secara lokal dengan OpenCV
+bila memungkinkan; avatar yang tidak terdeteksi memakai posisi default.
 Command ini mendukung DM, group DM, dan server melalui instalasi pengguna.
 Aktifkan **User Install** dengan scope `applications.commands` di Discord
 Developer Portal agar dapat dipakai tanpa memasang bot ke server.

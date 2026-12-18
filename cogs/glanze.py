@@ -2,6 +2,7 @@ import asyncio
 import logging
 from functools import lru_cache
 from io import BytesIO
+from math import sqrt
 from pathlib import Path
 
 import cv2
@@ -15,11 +16,9 @@ from PIL import Image, ImageChops, ImageDraw, ImageSequence
 logger = logging.getLogger("discord_bot.glanze")
 GLANCE_GIF_PATH = Path(__file__).resolve().parent.parent / "media" / "glance.gif"
 AVATAR_SIZE = 100
-EYE_HEIGHT = 28
+EYE_AREA_RATIO = 0.075
 EYE_GAP = 5
 EYE_TOP = 32
-MIN_EYE_HEIGHT = 12
-MAX_EYE_HEIGHT = 32
 DETECTION_IMAGE_SIZE = 512
 SYMMETRY_IMAGE_SIZE = 128
 
@@ -330,12 +329,13 @@ def _generate_glanze_gif(avatar_data: bytes, glance_gif_path: Path) -> bytes:
     )
     avatar.putalpha(ImageChops.multiply(avatar.getchannel("A"), avatar_mask))
 
-    if eye_layout is None:
-        eye_height = EYE_HEIGHT
-    else:
-        eye_height = round(eye_layout[2] * avatar.height)
-    eye_height = max(MIN_EYE_HEIGHT, min(MAX_EYE_HEIGHT, eye_height))
-    eye_width = max(1, round(eye_frames[0].width * eye_height / eye_frames[0].height))
+    eye_scale = sqrt(
+        AVATAR_SIZE**2
+        * EYE_AREA_RATIO
+        / (eye_frames[0].width * eye_frames[0].height)
+    )
+    eye_width = max(1, round(eye_frames[0].width * eye_scale))
+    eye_height = max(1, round(eye_frames[0].height * eye_scale))
     eye_frames = [
         frame.resize((eye_width, eye_height), Image.Resampling.LANCZOS)
         for frame in eye_frames

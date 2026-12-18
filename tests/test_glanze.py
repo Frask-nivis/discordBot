@@ -57,11 +57,40 @@ class GenerateGlanzeGifTests(unittest.TestCase):
                 frame = result.convert("RGBA")
                 self.assertEqual(frame.getpixel((50, 70))[:3], (0, 255, 0))
                 self.assertEqual(frame.getpixel((0, 0))[3], 0)
-                self.assertEqual(frame.getpixel((36, 46))[:3], expected_eye_color)
-                self.assertEqual(frame.getpixel((63, 46))[:3], expected_eye_color)
+                self.assertEqual(frame.getpixel((29, 49))[:3], expected_eye_color)
+                self.assertEqual(frame.getpixel((69, 49))[:3], expected_eye_color)
                 self.assertEqual(result.info["duration"], (40, 80)[frame_index])
 
-    def test_detected_eye_positions_and_size_drive_the_overlay(self) -> None:
+    def test_eye_overlay_area_is_about_7_to_8_percent_of_avatar(self) -> None:
+        with TemporaryDirectory() as temporary_directory:
+            glance_path = Path(temporary_directory) / "glance.gif"
+            eye = Image.new("RGBA", (20, 35), (255, 0, 0, 255))
+            eye.save(glance_path, format="GIF", duration=40, loop=0)
+            avatar = Image.new("RGBA", (100, 100), (0, 255, 0, 255))
+            avatar_buffer = BytesIO()
+            avatar.save(avatar_buffer, format="PNG")
+
+            with patch("cogs.glanze._detect_eye_layout", return_value=None):
+                generated_gif = _generate_glanze_gif(
+                    avatar_buffer.getvalue(),
+                    glance_path,
+                )
+
+        with Image.open(BytesIO(generated_gif)) as result:
+            frame = result.convert("RGBA")
+            red_mask = frame.getchannel("R").point(
+                lambda value: 255 if value > 200 else 0
+            )
+            left_eye = red_mask.crop((0, 0, 50, 100)).getbbox()
+            right_eye = red_mask.crop((50, 0, 100, 100)).getbbox()
+            for eye_bounds in (left_eye, right_eye):
+                self.assertIsNotNone(eye_bounds)
+                eye_width = eye_bounds[2] - eye_bounds[0]
+                eye_height = eye_bounds[3] - eye_bounds[1]
+                area_ratio = eye_width * eye_height / (100 * 100)
+                self.assertTrue(0.07 <= area_ratio <= 0.08)
+
+    def test_detected_eye_positions_drive_the_overlay(self) -> None:
         with TemporaryDirectory() as temporary_directory:
             glance_path = Path(temporary_directory) / "glance.gif"
             eye = Image.new("RGBA", (20, 20), (255, 0, 0, 255))
@@ -84,7 +113,7 @@ class GenerateGlanzeGifTests(unittest.TestCase):
             red_mask = frame.getchannel("R").point(
                 lambda value: 255 if value > 200 else 0
             )
-            self.assertEqual(red_mask.getbbox(), (30, 30, 74, 52))
+            self.assertEqual(red_mask.getbbox(), (26, 26, 77, 55))
             self.assertEqual(frame.getpixel((40, 40))[:3], (255, 0, 0))
             self.assertEqual(frame.getpixel((64, 42))[:3], (255, 0, 0))
 

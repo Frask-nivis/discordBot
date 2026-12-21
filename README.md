@@ -115,11 +115,13 @@ anggota server secara otomatis; gunakan mode kandidat dalam kondisi tersebut.
 Slash command global dapat memerlukan waktu beberapa menit untuk muncul setelah
 sinkronisasi pertama.
 
-## Konversi tautan video
+## Konversi tautan
 
 Gunakan `!convert <link>` atau `/convert <link>` untuk mengambil video publik
-dari situs yang didukung yt-dlp. TikTok sering mengubah cara videonya disajikan;
-jika ekstraksi gagal, perbarui dependensi dan restart bot:
+dari situs yang didukung yt-dlp. Post Instagram (`/p/`), termasuk carousel,
+serta Reel (`/reel/`) dapat dikirim sebagai lampiran gambar/video; gallery-dl
+menjadi fallback bila ekstraksi video gagal. TikTok sering mengubah cara videonya
+disajikan; jika ekstraksi gagal, perbarui dependensi dan restart bot:
 
 ```powershell
 python -m pip install -r requirements.txt
@@ -130,11 +132,11 @@ bot berhak akses, ekspor cookies akun tersebut ke format Netscape. Secara lokal,
 `FERRA_YTDLP_COOKIES` bisa menunjuk ke path `cookies.txt`; di Railway, tempel
 seluruh isi file itu sebagai nilai variable `FERRA_YTDLP_COOKIES`. Bot akan
 menulisnya ke file sementara saat memproses link dan menghapusnya bersama file
-video. File cookies bersifat rahasia seperti kata sandi; jangan kirim ke Discord
+media. File cookies bersifat rahasia seperti kata sandi; jangan kirim ke Discord
 atau commit ke repository. Konten privat tetap tidak dapat diambil jika akun
-cookies tidak memiliki akses. Batas ukuran video default adalah 9 MiB dan dapat
-diubah lewat `FERRA_CONVERT_MAX_UPLOAD_MB`, sesuai batas upload Discord pada
-server tempat bot berjalan.
+cookies tidak memiliki akses. Batas ukuran media default adalah 9 MiB per file
+dan dapat diubah lewat `FERRA_CONVERT_MAX_UPLOAD_MB`, sesuai batas upload Discord
+pada server tempat bot berjalan.
 
 ## Pesan proactive saat server sepi
 

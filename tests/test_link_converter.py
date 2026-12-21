@@ -1,17 +1,22 @@
+import asyncio
 import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import yt_dlp
 
 from cogs.link_converter import (
     LinkConversionError,
+    LinkConverter,
     _PageMetaParser,
+    _download_instagram_media,
     _download_video,
     _extract_url,
     _find_downloaded_file,
+    _group_media_for_upload,
 )
 
 
@@ -136,6 +141,160 @@ class LinkConverterHelpersTests(unittest.TestCase):
 
             self.assertIsNotNone(result)
             self.assertEqual(result.path.name, "reel.mp4")
+
+    def test_instagram_image_post_falls_through_from_video_extractor(self):
+        with tempfile.TemporaryDirectory() as folder, patch(
+            "cogs.link_converter._validate_public_url"
+        ), patch.dict(os.environ, {"FERRA_YTDLP_COOKIES": ""}), patch(
+            "cogs.link_converter.yt_dlp.YoutubeDL"
+        ) as youtube_dl:
+            downloader = youtube_dl.return_value.__enter__.return_value
+            downloader.extract_info.side_effect = yt_dlp.utils.DownloadError(
+                "[Instagram] There is no video in this post"
+            )
+
+            result = _download_video("https://www.instagram.com/p/example/", folder)
+
+            self.assertIsNone(result)
+
+    def test_instagram_reel_extraction_failure_uses_media_fallback(self):
+        with tempfile.TemporaryDirectory() as folder, patch(
+            "cogs.link_converter._validate_public_url"
+        ), patch.dict(os.environ, {"FERRA_YTDLP_COOKIES": ""}), patch(
+            "cogs.link_converter.yt_dlp.YoutubeDL"
+        ) as youtube_dl:
+            downloader = youtube_dl.return_value.__enter__.return_value
+            downloader.extract_info.side_effect = yt_dlp.utils.DownloadError(
+                "Unable to download webpage: connection timed out"
+            )
+
+            result = _download_video(
+                "https://www.instagram.com/reel/example/", folder
+            )
+
+            self.assertIsNone(result)
+
+    def test_instagram_gallery_download_collects_carousel_and_uses_cookies(self):
+        url = "https://www.instagram.com/p/example/?img_index=2"
+        cookie_contents = (
+            "# Netscape HTTP Cookie File\n"
+            ".instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\ttest-cookie\n"
+        )
+
+        def run_gallery_dl(command, **kwargs):
+            output_folder = Path(command[command.index("--directory") + 1])
+            first = output_folder / "first.jpg"
+            second = output_folder / "second.jpg"
+            first.write_bytes(b"first image")
+            second.write_bytes(b"second image")
+            os.utime(first, (1, 1))
+            os.utime(second, (2, 2))
+            cookie_path = Path(command[command.index("--cookies") + 1])
+            self.assertEqual(cookie_path.read_text(encoding="utf-8"), cookie_contents)
+            cache_path = Path(command[command.index("--cache-file") + 1])
+            self.assertEqual(cache_path.parent, output_folder)
+            self.assertEqual(command[-1], url)
+            self.assertEqual(kwargs["timeout"], 240)
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        with tempfile.TemporaryDirectory() as folder, patch(
+            "cogs.link_converter._validate_public_url"
+        ), patch.dict(os.environ, {"FERRA_YTDLP_COOKIES": cookie_contents}), patch(
+            "cogs.link_converter.subprocess.run", side_effect=run_gallery_dl
+        ) as run:
+            result = _download_instagram_media(url, folder)
+
+        self.assertEqual([path.name for path in result], ["first.jpg", "second.jpg"])
+        self.assertIn("--filesize-max", run.call_args.args[0])
+
+    def test_instagram_gallery_login_failure_explains_cookie_setup(self):
+        with tempfile.TemporaryDirectory() as folder, patch(
+            "cogs.link_converter._validate_public_url"
+        ), patch.dict(os.environ, {"FERRA_YTDLP_COOKIES": ""}), patch(
+            "cogs.link_converter.subprocess.run",
+            return_value=SimpleNamespace(
+                returncode=1, stdout="", stderr="HttpError: 401 Unauthorized"
+            ),
+        ):
+            with self.assertRaisesRegex(LinkConversionError, "FERRA_YTDLP_COOKIES"):
+                _download_instagram_media(
+                    "https://www.instagram.com/p/example/", folder
+                )
+
+    def test_instagram_gallery_downloader_accepts_reel_urls(self):
+        with tempfile.TemporaryDirectory() as folder, patch(
+            "cogs.link_converter._validate_public_url"
+        ), patch.dict(os.environ, {"FERRA_YTDLP_COOKIES": ""}), patch(
+            "cogs.link_converter.subprocess.run",
+            side_effect=lambda command, **kwargs: (
+                Path(command[command.index("--directory") + 1], "reel.mp4").write_bytes(
+                    b"video"
+                )
+                and SimpleNamespace(returncode=0, stdout="", stderr="")
+            ),
+        ):
+            result = _download_instagram_media(
+                "https://www.instagram.com/reel/example/", folder
+            )
+
+        self.assertEqual([path.name for path in result], ["reel.mp4"])
+
+    def test_media_upload_batches_obey_total_size_and_attachment_limit(self):
+        with tempfile.TemporaryDirectory() as folder, patch(
+            "cogs.link_converter.CONVERT_MAX_UPLOAD_BYTES", 10
+        ):
+            paths = [Path(folder) / f"{index}.jpg" for index in range(3)]
+            for path, size in zip(paths, (4, 5, 6)):
+                path.write_bytes(b"x" * size)
+
+            batches = _group_media_for_upload(paths)
+
+            self.assertEqual(
+                [[path.name for path in batch] for batch in batches],
+                [["0.jpg", "1.jpg"], ["2.jpg"]],
+            )
+
+        with tempfile.TemporaryDirectory() as folder, patch(
+            "cogs.link_converter.CONVERT_MAX_UPLOAD_BYTES", 100
+        ):
+            paths = [Path(folder) / f"{index}.jpg" for index in range(11)]
+            for path in paths:
+                path.write_bytes(b"x")
+
+            batches = _group_media_for_upload(paths)
+
+            self.assertEqual([len(batch) for batch in batches], [10, 1])
+
+    def test_convert_sends_downloaded_instagram_carousel(self):
+        sent = []
+
+        async def send(**kwargs):
+            sent.append(kwargs)
+
+        def download_media(url, folder):
+            paths = [Path(folder) / "first.jpg", Path(folder) / "second.jpg"]
+            for path in paths:
+                path.write_bytes(b"image")
+            return paths
+
+        class ConverterHarness:
+            _convert_and_send = LinkConverter._convert_and_send
+
+        with patch("cogs.link_converter._download_video", return_value=None), patch(
+            "cogs.link_converter._download_instagram_media", side_effect=download_media
+        ), patch(
+            "cogs.link_converter.discord.File",
+            side_effect=lambda path, filename: filename,
+        ):
+            asyncio.run(
+                ConverterHarness()._convert_and_send(
+                    "https://www.instagram.com/p/example/?img_index=2", send
+                )
+            )
+
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0]["content"], "Media dari post Instagram:")
+        self.assertEqual(sent[0]["files"], ["first.jpg", "second.jpg"])
 
 
 if __name__ == "__main__":

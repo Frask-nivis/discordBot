@@ -7,3 +7,4 @@ __pycache__/
 .mypy_cache/
 .vscode/
 /cookies.txt
+FERRA_YTDLP_COOKIES.env

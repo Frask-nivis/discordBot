@@ -7,6 +7,8 @@ import os
 import re
 import shutil
 import socket
+import subprocess
+import sys
 import tempfile
 import urllib.error
 import urllib.parse
@@ -24,6 +26,7 @@ from groq import Groq
 
 URL_RE = re.compile(r"https?://[^\s<>]+", re.IGNORECASE)
 CONVERT_TIMEOUT_SECONDS = 30
+INSTAGRAM_MEDIA_TIMEOUT_SECONDS = 240
 CONVERT_MAX_DURATION_SECONDS = 10 * 60
 PAGE_TEXT_MAX_CHARS = 6000
 CONVERT_MAX_UPLOAD_BYTES = max(
@@ -136,6 +139,42 @@ def _validate_public_url(url: str) -> urllib.parse.ParseResult:
     return parsed
 
 
+def _is_instagram_media_url(url: str) -> bool:
+    parsed = urllib.parse.urlparse(url)
+    hostname = (parsed.hostname or "").lower().rstrip(".")
+    return (
+        (hostname == "instagram.com" or hostname.endswith(".instagram.com"))
+        and parsed.path.rstrip("/").startswith(("/p/", "/reel/", "/tv/"))
+    )
+
+
+def _configured_cookie_file(folder: Path) -> Path | None:
+    cookie_value = os.getenv("FERRA_YTDLP_COOKIES", "")
+    if not cookie_value.strip():
+        return None
+
+    first_line = cookie_value.lstrip().splitlines()[0]
+    contains_cookie_data = (
+        "\n" in cookie_value
+        or "\r" in cookie_value
+        or first_line.startswith("# Netscape HTTP Cookie File")
+    )
+    if contains_cookie_data:
+        cookie_path = folder / ".ferra-ytdlp-cookies.txt"
+        try:
+            cookie_path.write_text(cookie_value, encoding="utf-8")
+        except OSError as exc:
+            raise LinkConversionError("Isi cookies tidak bisa disimpan sementara.") from exc
+        return cookie_path
+
+    cookie_path = Path(cookie_value.strip()).expanduser()
+    if not cookie_path.is_file():
+        raise LinkConversionError(
+            "FERRA_YTDLP_COOKIES harus berupa path file atau isi cookies Netscape."
+        )
+    return cookie_path
+
+
 def _find_downloaded_file(folder: Path) -> Path | None:
     candidates = [
         item for item in folder.rglob("*")
@@ -168,26 +207,8 @@ def _download_video(url: str, folder: str) -> DownloadedVideo | None:
     }
     if has_ffmpeg:
         options["merge_output_format"] = "mp4"
-    cookie_value = os.getenv("FERRA_YTDLP_COOKIES", "")
-    if cookie_value.strip():
-        first_line = cookie_value.lstrip().splitlines()[0]
-        contains_cookie_data = (
-            "\n" in cookie_value
-            or "\r" in cookie_value
-            or first_line.startswith("# Netscape HTTP Cookie File")
-        )
-        if contains_cookie_data:
-            cookie_path = target / ".ferra-ytdlp-cookies.txt"
-            try:
-                cookie_path.write_text(cookie_value, encoding="utf-8")
-            except OSError as exc:
-                raise LinkConversionError("Isi cookies tidak bisa disimpan sementara.") from exc
-        else:
-            cookie_path = Path(cookie_value.strip()).expanduser()
-            if not cookie_path.is_file():
-                raise LinkConversionError(
-                    "FERRA_YTDLP_COOKIES harus berupa path file atau isi cookies Netscape."
-                )
+    cookie_path = _configured_cookie_file(target)
+    if cookie_path is not None:
         options["cookiefile"] = str(cookie_path)
 
     try:
@@ -210,6 +231,11 @@ def _download_video(url: str, folder: str) -> DownloadedVideo | None:
         raise
     except yt_dlp.utils.DownloadError as exc:
         message = str(exc).lower()
+        if _is_instagram_media_url(url) and (
+            "there is no video in this post" in message
+            or "no video formats found" in message
+        ):
+            return None
         if "file is larger than max-filesize" in message or "max_filesize" in message:
             raise LinkConversionError("Video terlalu besar untuk dikirim ke Discord.") from exc
         if "instagram" in message and ("login required" in message or "rate-limit" in message):
@@ -217,10 +243,23 @@ def _download_video(url: str, folder: str) -> DownloadedVideo | None:
                 "Instagram membatasi akses atau meminta login. Atur FERRA_YTDLP_COOKIES "
                 "ke path atau isi cookies Netscape dari akun yang memiliki akses."
             ) from exc
-        if "unable to extract webpage video data" in message:
+        if (
+            "unable to extract webpage video data" in message
+            and not _is_instagram_media_url(url)
+        ):
             raise LinkConversionError(
                 "TikTok gagal menyediakan data video. Perbarui yt-dlp ke versi terbaru lalu coba lagi."
             ) from exc
+        if _is_instagram_media_url(url) and any(
+            term in message
+            for term in (
+                "unable to download webpage",
+                "unable to extract webpage video data",
+                "connection",
+                "timed out",
+            )
+        ):
+            return None
         raise LinkConversionError("Video tidak bisa diunduh dari link itu.") from exc
     except (OSError, ValueError) as exc:
         raise LinkConversionError("Video gagal diproses.") from exc
@@ -231,6 +270,117 @@ def _download_video(url: str, folder: str) -> DownloadedVideo | None:
     if path.stat().st_size > CONVERT_MAX_UPLOAD_BYTES:
         raise LinkConversionError("Video terlalu besar untuk dikirim ke Discord.")
     return DownloadedVideo(path=path, title=title)
+
+
+def _download_instagram_media(url: str, folder: str) -> list[Path]:
+    if not _is_instagram_media_url(url):
+        raise LinkConversionError("Link bukan post atau Reel Instagram yang didukung.")
+
+    _validate_public_url(url)
+    target = Path(folder)
+    command = [
+        sys.executable,
+        "-m",
+        "gallery_dl",
+        "--config-ignore",
+        "--no-input",
+        "--quiet",
+        "--no-part",
+        "--no-mtime",
+        "--cache-file",
+        str(target / ".ferra-gallery-dl-cache.sqlite3"),
+        "--http-timeout",
+        str(CONVERT_TIMEOUT_SECONDS),
+        "--retries",
+        "1",
+        "--filesize-max",
+        str(CONVERT_MAX_UPLOAD_BYTES),
+        "--directory",
+        str(target),
+    ]
+    cookie_path = _configured_cookie_file(target)
+    if cookie_path is not None:
+        command.extend(["--cookies", str(cookie_path)])
+    command.append(url)
+
+    try:
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=INSTAGRAM_MEDIA_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise LinkConversionError(
+            "Instagram terlalu lama memproses post itu. Coba lagi nanti."
+        ) from exc
+    except OSError as exc:
+        raise LinkConversionError(
+            "Pengunduh gambar Instagram tidak tersedia. Pastikan gallery-dl terpasang."
+        ) from exc
+
+    media = sorted(
+        (
+            item for item in target.rglob("*")
+            if item.is_file()
+            and item.suffix.lower() in {".gif", ".jpeg", ".jpg", ".mp4", ".png", ".webp"}
+        ),
+        key=lambda item: item.stat().st_mtime_ns,
+    )
+    oversized = [item for item in media if item.stat().st_size > CONVERT_MAX_UPLOAD_BYTES]
+    if oversized:
+        raise LinkConversionError("Ada media yang terlalu besar untuk dikirim ke Discord.")
+    if any(item.stat().st_size == 0 for item in media):
+        raise LinkConversionError("Instagram menghasilkan file media kosong.")
+
+    if result.returncode != 0:
+        message = f"{result.stdout}\n{result.stderr}".lower()
+        if any(
+            term in message
+            for term in (
+                "login",
+                "authentication",
+                "unauthorized",
+                "rate-limit",
+                "checkpoint",
+                "401",
+                "429",
+            )
+        ):
+            raise LinkConversionError(
+                "Instagram membatasi akses atau meminta login. Atur FERRA_YTDLP_COOKIES "
+                "ke path atau isi cookies Netscape dari akun yang memiliki akses."
+            )
+        if "file size" in message or "filesize" in message:
+            raise LinkConversionError("Media terlalu besar untuk dikirim ke Discord.")
+        raise LinkConversionError(
+            "Media Instagram tidak bisa diunduh. Pastikan post/Reel dapat diakses akun bot."
+        )
+    if not media:
+        raise LinkConversionError("Tidak ada gambar atau video yang ditemukan di media Instagram.")
+    return media
+
+
+def _group_media_for_upload(paths: list[Path]) -> list[list[Path]]:
+    batches: list[list[Path]] = []
+    current: list[Path] = []
+    current_size = 0
+    for path in paths:
+        size = path.stat().st_size
+        if current and (
+            len(current) >= 10 or current_size + size > CONVERT_MAX_UPLOAD_BYTES
+        ):
+            batches.append(current)
+            current = []
+            current_size = 0
+        current.append(path)
+        current_size += size
+    if current:
+        batches.append(current)
+    return batches
 
 
 def _read_page_context(url: str) -> PageContext:
@@ -313,6 +463,16 @@ class LinkConverter(commands.Cog):
                     content=f"Video dari `{urllib.parse.urlparse(url).netloc}`:",
                     file=discord.File(video.path, filename=f"{video.title}{video.path.suffix or '.mp4'}"),
                 )
+                return
+            if _is_instagram_media_url(url):
+                media = await asyncio.to_thread(_download_instagram_media, url, tempdir)
+                batches = _group_media_for_upload(media)
+                for index, batch in enumerate(batches, start=1):
+                    attachments = [discord.File(path, filename=path.name) for path in batch]
+                    content = "Media dari post Instagram:"
+                    if len(batches) > 1:
+                        content = f"Media dari post Instagram ({index}/{len(batches)}):"
+                    await send(content=content, files=attachments)
                 return
             page = await asyncio.to_thread(_read_page_context, url)
             if page.text and self.groq.api_key:

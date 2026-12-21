@@ -9,3 +9,4 @@ Pillow>=10,<12
 numpy>=2,<3
 opencv-python-headless>=4.12,<5
 yt-dlp>=2026.8.19
+gallery-dl>=1.32.0,<2
